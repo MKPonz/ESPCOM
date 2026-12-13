@@ -37,6 +37,15 @@
 static const int  SIGNAL_PIN  = 33;   // ADC1-capable; see README for the circuit
 static const long SERIAL_BAUD = 115200;
 
+// Declared before any function so the Arduino build's generated prototypes can use it.
+struct Segment {
+  uint16_t bits;
+  uint16_t copyMask;
+  uint16_t invertMask;
+  int      checksumTarget;
+  int      checkDigitPos;
+};
+
 // ---------------------------------------------------------------------------
 // Output: every line goes to USB serial and, when connected, to Bluetooth.
 // ---------------------------------------------------------------------------
@@ -243,13 +252,7 @@ bool receivePacketC(uint16_t *words, int count, uint32_t timeoutMs, const char *
 //   at that position and ++++ is the sum of the earlier words in the packet.
 // ---------------------------------------------------------------------------
 
-struct Segment {
-  uint16_t bits;
-  uint16_t copyMask;
-  uint16_t invertMask;
-  int      checksumTarget;
-  int      checkDigitPos;
-};
+// (struct Segment is declared near the top of the file.)
 
 static int hexDigit(char c) {
   if (c >= '0' && c <= '9') return c - '0';
