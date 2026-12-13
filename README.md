@@ -1,85 +1,52 @@
 # ESPCom — an ESP32 A-Com for Digimon virtual pets
 
-A ESP32 port of the [DMComm](https://dmcomm.github.io/) A-Com,
-built for the **Digital Monster Ver. 20th (DM20)**. It lets an ESP32 act as
-another Digivice: run battles, transfer Copymon, and connect to the internet over WiFi.
+An ESP32 port of the [DMComm](https://dmcomm.github.io/) A-Com. It plugs into a vpet's prongs and acts as another device. Starting with v0.2.0 it's controlled over **Bluetooth** by the **VitalLink** Android app, and USB serial still works for debugging. The WiFi and wificom.dev code are gone.
 
-The official builds target the Arduino Nano (A-Com) and Raspberry Pi Pico W
-(WiFiCom). This one targets a plain ESP32 DevKitV1.
-
-Verified working: OTHER battles, native 20th battles, Copymon send, and
-app access over WiFi (w0rld.io and battle.nacatech.es tested).
+| Toy | Signal | Status |
+|---|---|---|
+| Digital Monster Ver. 20th (DM20) | `V` | Battles and Copymon verified in v0.1.x |
+| D-3 (US Ver. 1), other DMOG-style toys | `V` | Uses DMComm's timing for the US D-3 Ver. 1. Needs testing |
+| D-Ark / D-3 -25th Color Evolution-, Digimon Color, Pendulum Color | `C` | New in v0.2.0, experimental |
 
 ## Hardware
 
-Two resistors and two wires.
-
-`GPIO33` (D33) is used because it is ADC1-capable (ADC2 conflicts with WiFi)
-and can drive output.
+Same circuit as before: two resistors and two wires (see `espcom_wiring.png`). `GPIO33` is used because it's ADC1-capable and can drive output. The Color toys use the same 2-prong connection.
 
 ## Build
 
-1. Arduino IDE with ESP32 board support (Boards Manager → "esp32" by
-   Espressif). Board: **ESP32 Dev Module**.
-2. Library Manager → install **PubSubClient** (Nick O'Leary) and
-   **ArduinoJson** v7 (Benoit Blanchon).
-3. Open `secrets.h` and fill in the wificom.dev
-   values. 
-4. Upload. Baud Rate: **115200**.
+1. Install Arduino IDE with ESP32 board support (Boards Manager → **esp32** by Espressif; core 4.x or 3.x both work). Pick the board **ESP32 Dev Module**.
+2. Set **Tools → Partition Scheme → Huge APP (3MB No OTA/1MB SPIFFS)**. The Bluetooth stack is large.
+3. Upload. No libraries and no `secrets.h` are needed any more, so delete `secrets.h` from your copy.
 
-### Generating DigiROMs
+GitHub Actions compiles the firmware on every push and attaches the `.bin` files to the run.
 
-Set the toy to **Battle → 20th** for battles, or **Copymon → Get** for
-`--copy`.
+## Using it with VitalLink
 
-**First boot** — a freshly flashed device has no WiFi credentials, so it
-comes up as its own access point, `ESPCom-Setup` (password `digimon2026`).
-Join it from your phone's WiFi settings; browse to `http://192.168.4.1`. Enter your network
-name and password, save, and it restarts onto your WiFi.
+Power the ESPCom (USB power bank or phone charger), open VitalLink → **Vpets**, and tap **Connect**. The ESPCom advertises as `ESPCom` using the Nordic UART service:
 
-**If it can't join** — it falls back to `ESPCom-Setup` after about 15
-seconds. While parked there with credentials on file it retries the real
-network every two minutes, but only when nobody is connected to the setup
-AP, so it won't drop out from under you mid-configuration.
+- Service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`
+- RX (app writes) `6E400002-…`
+- TX (notify) `6E400003-…`
 
-**Moving networks** — use the Forget button, which erases the stored
-credentials and restarts into setup mode. Useful when the old network is no
-longer in range.
+Commands are lines ending in `\n`, the same as over serial. Output comes back in 20-byte notifications, and the app joins them at newlines.
 
-**Build note:** the web server, DNS, and preferences libraries push the
-build past the default partition. Set **Tools → Partition Scheme → Huge APP
-(3MB No OTA/1MB SPIFFS)** or the upload will fail on size.
-
-### wificom.dev specifics
-
-- The identity payload must report `"name": "wificom"`. Anything else and the
-  site won't recognise the device.
-- Presence expires. Publish to the output topic periodically (this build uses
-  20s) or apps querying for devices will find none, even while the device
-  page still shows online.
-
-## Serial commands
+## Commands
 
 | Command | Action |
 |---|---|
-| `t` | Voltage test — check the divider and idle level |
+| `V1-…` / `V2-…` | Run a classic DigiROM. In `V1` ESPCom goes first; in `V2` the toy goes first |
+| `C1-…` / `C2-…` | Run a Color DigiROM. Each segment is 8 words (32 hex digits); `____` copies the received word and `++++` is the sum of the earlier words |
+| `P` | Stop the active DigiROM |
+| `I` | Version and supported protocols |
+| `t` | Voltage test: checks the divider and idle level |
 | `c` | Send a test packet and log line transitions |
-| `I` | Print the version block (used by host tools to identify the device) |
-| `P` | Pause — clear the active DigiROM |
+
+An active DigiROM is retried every 3 seconds until you send `P`. Each attempt prints DMComm-style output such as `s:FC03 r:FD02 s:FD02 r:FC03 t`.
+
+Classic segment syntax follows DMComm: `^0` copies and `^F` inverts a received digit, and `@N` sets the check digit so the running checksum equals `N`.
 
 ## Credits
 
-- **BladeSabre** — the [DMComm project](https://github.com/dmcomm/dmcomm-python),
-  which reverse-engineered these protocols. All timings, packet structures,
-  and DM20 field layouts here are ported from that work.
-- **Ben | Katsu**, Alpha Project — the original A-Com circuit.
-- **mechawrench** — [wificom-lib](https://github.com/mechawrench/wificom-lib),
-  the reference for wificom.dev integration.
-- **humulos** — [Digitama Hatchery](https://humulos.com/digimon/dm20/), used
-  to verify the monster index tables.
-- **Seki** — creator of Digimon w0rld.
-
-MIT licensed. See [LICENSE](LICENSE).
-
-Digimon and Digital Monster are trademarks of Bandai Co., Ltd. This is an
-independent fan project, not affiliated with or endorsed by Bandai.
+- **BladeSabre**: the [DMComm project](https://github.com/dmcomm/dmcomm-python), which reverse-engineered these protocols. All timings, packet structures and the Color protocol are ported from that work (MIT).
+- **Ben | Katsu**, Alpha Project: the original A-Com circuit.
+- **humulos**: [Digitama Hatchery](https://humulos.com/digimon/dm20/), used to check the DM20 tables.
