@@ -1,0 +1,27 @@
+name: Firmware
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile
+        run: |
+          mkdir -p sketch/digimon_espcom build
+          cp digimon_espcom.ino sketch/digimon_espcom/
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
+            --output-dir build sketch/digimon_espcom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: espcom-firmware
+          path: build/*.bin
