@@ -8,12 +8,22 @@
 // v0.2.0 removes WiFi, the web page and the wificom.dev / MQTT connection.
 
 #include <Arduino.h>
+#include <esp_arduino_version.h>
+
+// Arduino-ESP32 core 4.x ships a ready-made Nordic UART stream (BLEStream);
+// core 2.x/3.x use the classic BLEDevice API. Both expose the same service.
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+#define ESPCOM_BLE_STREAM 1
+#include <BLE.h>
+#else
+#define ESPCOM_BLE_STREAM 0
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#endif
 
-#define ESPCOM_VERSION "0.2.0"
+#define ESPCOM_VERSION "0.2.1"
 #define BLE_NAME       "ESPCom"
 
 // Nordic UART Service. The app writes command lines to RX and gets output on TX.
@@ -31,6 +41,15 @@ static const long SERIAL_BAUD = 115200;
 // Output: every line goes to USB serial and, when connected, to Bluetooth.
 // ---------------------------------------------------------------------------
 
+#if ESPCOM_BLE_STREAM
+static BLEStream bleSerial(512);
+
+static void bleWrite(const String &line) {
+  if (!bleSerial.isConnected()) return;
+  String payload = line + "\n";
+  bleSerial.write((const uint8_t *)payload.c_str(), payload.length()); // chunked to the MTU
+}
+#else
 static BLECharacteristic *txChar = nullptr;
 static volatile bool bleConnected = false;
 
@@ -45,6 +64,7 @@ static void bleWrite(const String &line) {
     delay(4);
   }
 }
+#endif
 
 static void out(const String &line) {
   Serial.print(line);
@@ -479,6 +499,27 @@ static void digiRomLoop() {
 // Bluetooth LE (Nordic UART Service)
 // ---------------------------------------------------------------------------
 
+#if ESPCOM_BLE_STREAM
+static String bleRx = "";
+
+static void startBle() {
+  BTStatus status = bleSerial.begin(BLE_NAME);
+  if (!status) out(String("error: bluetooth failed to start (") + status.toString() + ")");
+}
+
+static void pollBle() {
+  while (bleSerial.available() > 0) {
+    int c = bleSerial.read();
+    if (c < 0) break;
+    if (c == '\n') {
+      handleLine(bleRx);
+      bleRx = "";
+    } else if (c != '\r' && bleRx.length() < 250) {
+      bleRx += (char)c;
+    }
+  }
+}
+#else
 // Written in the BLE task, consumed in loop().
 static QueueHandle_t bleLines;
 struct LineMsg { char text[200]; };
@@ -527,6 +568,12 @@ static void startBle() {
   BLEDevice::startAdvertising();
 }
 
+static void pollBle() {
+  LineMsg msg;
+  while (xQueueReceive(bleLines, &msg, 0) == pdTRUE) handleLine(String(msg.text));
+}
+#endif
+
 // ---------------------------------------------------------------------------
 
 void setup() {
@@ -539,7 +586,6 @@ void setup() {
 
 void loop() {
   if (Serial.available()) handleLine(Serial.readStringUntil('\n'));
-  LineMsg msg;
-  while (xQueueReceive(bleLines, &msg, 0) == pdTRUE) handleLine(String(msg.text));
+  pollBle();
   digiRomLoop();
 }

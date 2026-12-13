@@ -14,7 +14,7 @@ Same circuit as before: two resistors and two wires (see `espcom_wiring.png`). `
 
 ## Build
 
-1. Install Arduino IDE with ESP32 board support (Boards Manager → **esp32** by Espressif). Pick the board **ESP32 Dev Module**.
+1. Install Arduino IDE with ESP32 board support (Boards Manager → **esp32** by Espressif; core 4.x or 3.x both work). Pick the board **ESP32 Dev Module**.
 2. Set **Tools → Partition Scheme → Huge APP (3MB No OTA/1MB SPIFFS)**. The Bluetooth stack is large.
 3. Upload. No libraries and no `secrets.h` are needed any more, so delete `secrets.h` from your copy.
 
